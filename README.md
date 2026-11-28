@@ -40,7 +40,9 @@ The firmware is the newest build in the config repo, fetched when you press
 Start. "Choose…" lists the recent builds; "Show Branch Builds" there decides
 whether that's every branch's or only `main`'s, and the newest of those is the
 one picked. It also takes a zip or a folder of `.uf2` files from this Mac.
-The button beside "Choose…" checks for builds published since the app opened.
+The app checks for new builds when it opens, when you switch back to it (at
+most every two minutes) and after "Flash Something Else"; the button beside
+"Choose…" checks straight away.
 See "Builds from the config repo" below for the config repo's side of this.
 
 "Reset settings first" flashes `settings_reset` before each device's firmware,

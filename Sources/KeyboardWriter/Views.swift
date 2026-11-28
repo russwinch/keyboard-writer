@@ -28,6 +28,9 @@ struct ContentView: View {
         }
         .animation(.default, value: model.phase)
         .onAppear { model.shown() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.becameActive()
+        }
     }
 }
 
@@ -178,8 +181,7 @@ struct FirmwareRow: View {
             }
             .fixedSize()
             Button {
-                model.loadBuilds(refresh: true)
-                model.checkForUpdate()
+                model.refresh()
             } label: {
                 if model.loadingBuilds {
                     ProgressView().controlSize(.small)
@@ -402,7 +404,7 @@ struct FinishedView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Button("Flash Something Else") { model.stop() }
+                Button("Flash Something Else") { model.flashSomethingElse() }
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut(.defaultAction)
             }

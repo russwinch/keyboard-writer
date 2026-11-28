@@ -193,7 +193,8 @@ public enum Builds {
 
     /// A GitHub API request.
     static func request(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url)
+        // GitHub lets its answers be kept for a minute, which would hide a new build.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         // Not needed for a public repo, but GitHub allows far more requests
         // an hour with one than without (CI's shared machines need that).

@@ -69,6 +69,8 @@ final class WriterModel: ObservableObject {
     private var startWhenShown = false
     /// False once the person (or smoke.sh) has said which firmware to use.
     private var sourceIsDefault = true
+    /// When the list of builds was last asked for.
+    private var buildsAsked = Date.distantPast
 
     init() {
         targets = Self.loadTargets()
@@ -155,7 +157,9 @@ final class WriterModel: ObservableObject {
     func loadBuilds(refresh: Bool = false) {
         guard !loadingBuilds else { return }
         loadingBuilds = true
+        buildsAsked = Date()
         let repo = repo
+        let sourceBefore = source
         Task {
             defer { loadingBuilds = false }
             do {
@@ -164,6 +168,8 @@ final class WriterModel: ObservableObject {
                 // Without them nothing is due, as before there were any.
                 if let tags = try? await Builds.resetTags(repo: repo) { resetTags = tags }
                 checkResets()
+                // Not over a choice made, or a flash started, while it loaded.
+                guard phase == .setup, source == sourceBefore else { return }
                 if sourceIsDefault, let build = shownBuilds.first {
                     source = .build(build)
                 } else if refresh {
@@ -173,6 +179,20 @@ final class WriterModel: ObservableObject {
                 buildsProblem = error.localizedDescription
             }
         }
+    }
+
+    /// The refresh button, and Flash Something Else.
+    func refresh() {
+        loadBuilds(refresh: true)
+        checkForUpdate()
+    }
+
+    /// Switching back to the app looks for new builds too, but leaves a chosen
+    /// one chosen. Not more than every two minutes: GitHub allows 60 requests
+    /// an hour without a login, and the list takes two.
+    func becameActive() {
+        guard phase == .setup, !pretendDrives, Date().timeIntervalSince(buildsAsked) > 120 else { return }
+        loadBuilds()
     }
 
     /// The newest shown build, unless the firmware is a file.
@@ -347,6 +367,13 @@ final class WriterModel: ObservableObject {
         plan = []
         current = 0
         phase = .setup
+    }
+
+    /// From the finished view: back to the start, with the newest builds.
+    func flashSomethingElse() {
+        stop()
+        // Pretend drives (tests) have no use for the real builds.
+        if !pretendDrives { refresh() }
     }
 
     /// The reset tags the flash under way clears, recorded once it finishes.
