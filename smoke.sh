@@ -15,7 +15,7 @@ for name in "pretend_dongle extra_shield-fake_alpha__zmk-zmk" pretend_left \
     echo "$name" > "$work/firmware/$name.uf2"
 done
 # A long name, to see it wrap.
-zip="$work/Pretend firmware with a name long enough to need more than one line.zip"
+zip="$work/Pretend firmware with a name so long that it needs a good deal more than one line and even more than two of them.zip"
 (cd "$work/firmware" && zip -q "$zip" ./*.uf2)
 
 shot() { screencapture -x "$shots/$1.png" || echo "no screenshot: $1"; }

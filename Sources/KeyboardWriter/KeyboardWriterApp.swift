@@ -10,7 +10,7 @@ struct KeyboardWriterApp: App {
         Window("Keyboard Writer", id: "main") {
             ContentView()
                 .environmentObject(model)
-                .frame(width: 460, height: 620)
+                .frame(width: 460, height: 684)
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)

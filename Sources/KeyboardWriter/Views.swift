@@ -26,7 +26,7 @@ struct ContentView: View {
                     .padding(.trailing, 12)
             }
         }
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             if model.pretendDrives { PretendBanner() }
         }
         .animation(.default, value: model.phase)
@@ -37,7 +37,7 @@ struct ContentView: View {
     }
 }
 
-/// Along the bottom edge during a test, so it can't be taken for a real flash.
+/// Along the top edge during a test, so it can't be taken for a real flash.
 struct PretendBanner: View {
     var body: some View {
         Text("TEST · pretend keyboard, nothing real is flashed")
@@ -55,7 +55,7 @@ struct SetupView: View {
     @EnvironmentObject private var model: WriterModel
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 14) {
             Picker("Keyboard", selection: Binding(get: { model.keyboard }, set: { model.choose($0) })) {
                 ForEach(model.targets.keyboards) { Text($0.label).tag($0) }
             }
@@ -232,7 +232,7 @@ struct FirmwareRow: View {
     private var detail: String? {
         switch model.source {
         case .build(let build)?:
-            let built = "Built \(ago(build.date)) · \(model.repo)"
+            let built = "Built \(ago(build.date))"
             return build.number.map { "Build \($0) · \(built)" } ?? built
         case .file(let url)?: return "From \(ago(Firmware.modified(url)))"
         case nil: return model.buildsProblem
