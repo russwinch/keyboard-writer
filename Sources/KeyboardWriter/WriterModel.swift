@@ -64,7 +64,7 @@ final class WriterModel: ObservableObject {
     @Published private(set) var updateProblem: String?
 
     private var roots = Drives.volumes
-    private var pretendDrives = false
+    private(set) var pretendDrives = false
     private var task: Task<Void, Never>?
     private var startWhenShown = false
     /// False once the person (or smoke.sh) has said which firmware to use.
@@ -73,7 +73,7 @@ final class WriterModel: ObservableObject {
     private var buildsAsked = Date.distantPast
 
     init() {
-        targets = Self.loadTargets()
+        targets = CommandLine.arguments.contains("--volumes") ? .pretend : Self.loadTargets()
         keyboard = targets.keyboards[0]
         selected = Set(targets.keyboards[0].devices.map(\.name))
         readArguments()

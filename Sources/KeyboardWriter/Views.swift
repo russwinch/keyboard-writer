@@ -26,11 +26,26 @@ struct ContentView: View {
                     .padding(.trailing, 12)
             }
         }
+        .overlay(alignment: .bottom) {
+            if model.pretendDrives { PretendBanner() }
+        }
         .animation(.default, value: model.phase)
         .onAppear { model.shown() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.becameActive()
         }
+    }
+}
+
+/// Along the bottom edge during a test, so it can't be taken for a real flash.
+struct PretendBanner: View {
+    var body: some View {
+        Text("TEST · pretend keyboard, nothing real is flashed")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .background(Color.yellow)
     }
 }
 
@@ -145,19 +160,28 @@ struct FirmwareRow: View {
     @EnvironmentObject private var model: WriterModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(title)
+            controls
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary))
+    }
+
+    private var controls: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    if case .build(let build)? = model.source { BranchTag(main: build.main) }
-                    Text(title)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                if case .build(let build)? = model.source { BranchTag(main: build.main) }
                 if let detail {
                     Text(detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -195,8 +219,6 @@ struct FirmwareRow: View {
             .help("Check \(model.repo) for new builds")
             .accessibilityLabel(model.loadingBuilds ? "Checking for builds" : "Check for new builds")
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary))
     }
 
     private var title: String {
@@ -291,12 +313,15 @@ struct FlashingView: View {
     }
 }
 
-/// Which firmware is going on, as small print above the progress bar.
+/// Which firmware is going on: small print above the progress bar while
+/// flashing, large and wrapping at the end.
 struct FirmwareLine: View {
     @EnvironmentObject private var model: WriterModel
+    var large = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        let layout = large ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
             switch model.source {
             case .build(let build)?:
                 BranchTag(main: build.main)
@@ -307,10 +332,12 @@ struct FirmwareLine: View {
                 EmptyView()
             }
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+        .font(large ? .title3 : .footnote)
+        .foregroundStyle(large ? .primary : .secondary)
+        .multilineTextAlignment(.center)
+        .lineLimit(large ? 4 : 1)
         .truncationMode(.middle)
+        .fixedSize(horizontal: false, vertical: large)
     }
 }
 
@@ -395,7 +422,7 @@ struct FinishedView: View {
             Spacer(minLength: 0)
             Text("All done")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
-            FirmwareLine()
+            FirmwareLine(large: true)
             if model.reset {
                 Text("Pairings were cleared. Forget the keyboard in this Mac's Bluetooth settings, then pair it again.")
                     .foregroundStyle(.secondary)

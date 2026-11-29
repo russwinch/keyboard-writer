@@ -56,6 +56,9 @@
 - `--volumes` (pretend drives) also turns off the serial ports and refuses the
   real `/Volumes`, and `flash()` has no default drives: nothing run as a test
   may reach a real keyboard. Keep it that way; mock new hardware the same way.
+  It also swaps the keyboards, boards and firmware names for made-up ones
+  (`Targets.pretend`) and puts a TEST banner along the window, so a test never
+  looks like a real flash.
 
 ## README
 
@@ -63,6 +66,7 @@
   changelog; things like that belong here or in commit messages.
 - Its pictures are in `docs/`: the app's window cropped out of the smoke
   run's screenshots (`0-builds`, `3-left`, `6-finished`), with the corners
-  rounded off. Replace them when the views change. A cloud session can't
+  rounded off (those now show the pretend keyboard and TEST banner, so the
+  pictures there need another source). Replace them when the views change. A cloud session can't
   download the `screenshots` artifact (its host is blocked), so get them
   another way, e.g. a temporary workflow step that pushes them to a branch.

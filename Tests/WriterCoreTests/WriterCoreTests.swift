@@ -57,6 +57,21 @@ final class WriterCoreTests: XCTestCase {
         }
     }
 
+    /// Pretend drives' targets match nothing real: neither a board's bootloader nor a CI build.
+    func testPretendTargetsMatchNothingReal() throws {
+        for (index, info) in ["Model: Seeed XIAO nRF52840", "Model: nice!nano"].enumerated() {
+            let drive = scratch.appendingPathComponent("real\(index)")
+            try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+            try Data(info.utf8).write(to: drive.appendingPathComponent("INFO_UF2.TXT"))
+            XCTAssertEqual(Drives.board(of: drive, boards: Targets.pretend.boards), .some(.none))
+        }
+        let files = try firmwareFolder()
+        let pretend = Targets.pretend.keyboards[0]
+        for device in pretend.devices {
+            XCTAssertThrowsError(try Firmware.plan(keyboard: pretend, only: [device.name], reset: false, files: files))
+        }
+    }
+
     func testFileNames() {
         let built = Firmware.key(for: URL(fileURLWithPath: "/x/waterfowl_left nice_view_adapter nice_view-nice_nano__zmk-zmk.uf2"))
         XCTAssertEqual(built.firmware, "waterfowl_left")

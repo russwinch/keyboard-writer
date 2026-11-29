@@ -46,6 +46,25 @@ public struct Targets: Codable, Sendable {
     public let boards: [String: Board]
     public let keyboards: [Keyboard]
 
+    /// All that the app knows about with pretend drives: no real board's
+    /// hints and no real firmware's name, so a test couldn't flash a real
+    /// keyboard even if it found one, and doesn't look as if it is trying to.
+    public static let pretend = Targets(
+        boards: [
+            "fake_alpha": Board(label: "Fakeboard Alpha", hints: ["fakeboard-alpha"]),
+            "fake_beta": Board(label: "Fakeboard Beta", hints: ["fakeboard-beta"]),
+        ],
+        keyboards: [
+            Keyboard(
+                id: "pretend", label: "Pretend Keyboard",
+                devices: [
+                    Device(name: "dongle", what: "Pretend dongle", firmware: "pretend_dongle", board: "fake_alpha"),
+                    Device(name: "left", what: "Pretend LEFT half", firmware: "pretend_left", board: "fake_beta"),
+                    Device(name: "right", what: "Pretend RIGHT half", firmware: "pretend_right", board: "fake_beta"),
+                ],
+                resetNote: "This is a test: nothing real is being reset.")
+        ])
+
     public static func load(from url: URL) throws -> Targets {
         try JSONDecoder().decode(Targets.self, from: Data(contentsOf: url))
     }

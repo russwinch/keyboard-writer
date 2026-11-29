@@ -1,6 +1,7 @@
 #!/bin/sh
-# CI check of the built app: runs a whole waterfowl-dongle reset against
-# pretend bootloader drives and takes screenshots along the way.
+# CI check of the built app: runs a whole pretend-keyboard reset against
+# pretend bootloader drives and takes screenshots along the way. The app knows
+# only a made-up keyboard then (Targets.pretend).
 #   ./smoke.sh <folder for the screenshots>
 set -eu
 cd "$(dirname "$0")"
@@ -9,11 +10,13 @@ work="$(mktemp -d)"
 mkdir -p "$shots" "$work/firmware" "$work/volumes"
 app="build/Keyboard Writer.app/Contents/MacOS/KeyboardWriter"
 
-for name in "waterfowl_dongle prospector_adapter-xiao_ble__zmk-zmk" waterfowl_left_peripheral_for_dongle \
-    waterfowl_right-nice_nano__zmk-zmk settings_reset-nice_nano__zmk-zmk settings_reset-xiao_ble__zmk-zmk; do
+for name in "pretend_dongle extra_shield-fake_alpha__zmk-zmk" pretend_left \
+    pretend_right-fake_beta__zmk-zmk settings_reset-fake_beta__zmk-zmk settings_reset-fake_alpha__zmk-zmk; do
     echo "$name" > "$work/firmware/$name.uf2"
 done
-(cd "$work/firmware" && zip -q ../firmware.zip ./*.uf2)
+# A long name, to see it wrap.
+zip="$work/Pretend firmware with a name long enough to need more than one line.zip"
+(cd "$work/firmware" && zip -q "$zip" ./*.uf2)
 
 shot() { screencapture -x "$shots/$1.png" || echo "no screenshot: $1"; }
 
@@ -37,42 +40,42 @@ plug() {
 # With no firmware named it asks the config repo for its builds. That needs
 # the network (and GITHUB_TOKEN, on CI's shared machines), so it is only a
 # picture, not a check.
-"$app" --volumes "$work/volumes" --keyboard waterfowl-dongle &
+"$app" --volumes "$work/volumes" --keyboard pretend &
 builds=$!
 sleep 8
 shot 0-builds
 kill $builds
 
-"$app" --firmware "$work/firmware.zip" --volumes "$work/volumes" --keyboard waterfowl-dongle --leave-out right &
+"$app" --firmware "$zip" --volumes "$work/volumes" --keyboard pretend --leave-out right &
 setup=$!
 sleep 4
 shot 1-setup
 kill $setup
 
-"$app" --firmware "$work/firmware.zip" --volumes "$work/volumes" --keyboard waterfowl-dongle --reset --start &
+"$app" --firmware "$zip" --volumes "$work/volumes" --keyboard pretend --reset --start &
 run=$!
 trap 'kill $run 2>/dev/null || true' EXIT
 sleep 4
 shot 2-dongle
-plug XIAO-SENSE "Model: Seeed XIAO nRF52840" settings_reset-xiao_ble__zmk-zmk
-plug XIAO-SENSE "Model: Seeed XIAO nRF52840" "waterfowl_dongle prospector_adapter-xiao_ble__zmk-zmk"
+plug FAKE-ALPHA "Model: fakeboard-alpha" settings_reset-fake_alpha__zmk-zmk
+plug FAKE-ALPHA "Model: fakeboard-alpha" "pretend_dongle extra_shield-fake_alpha__zmk-zmk"
 sleep 2
 shot 3-left
 
 # the wrong board must be left alone
-mkdir "$work/volumes/XIAO-SENSE"
-echo "Model: Seeed XIAO nRF52840" > "$work/volumes/XIAO-SENSE/INFO_UF2.TXT"
+mkdir "$work/volumes/FAKE-ALPHA"
+echo "Model: fakeboard-alpha" > "$work/volumes/FAKE-ALPHA/INFO_UF2.TXT"
 sleep 2
 shot 4-wrong-board
-[ "$(ls "$work/volumes/XIAO-SENSE")" = "INFO_UF2.TXT" ] || { echo "FAILED: copied onto the wrong board" >&2; exit 1; }
-rm -r "$work/volumes/XIAO-SENSE"
+[ "$(ls "$work/volumes/FAKE-ALPHA")" = "INFO_UF2.TXT" ] || { echo "FAILED: copied onto the wrong board" >&2; exit 1; }
+rm -r "$work/volumes/FAKE-ALPHA"
 
-plug NICENANO "Model: nice!nano" settings_reset-nice_nano__zmk-zmk
+plug FAKE-BETA "Model: fakeboard-beta" settings_reset-fake_beta__zmk-zmk
 sleep 2
 shot 5-left-again
-plug NICENANO "Model: nice!nano" waterfowl_left_peripheral_for_dongle
-plug NICENANO "Model: nice!nano" settings_reset-nice_nano__zmk-zmk
-plug NICENANO "Model: nice!nano" waterfowl_right-nice_nano__zmk-zmk
+plug FAKE-BETA "Model: fakeboard-beta" pretend_left
+plug FAKE-BETA "Model: fakeboard-beta" settings_reset-fake_beta__zmk-zmk
+plug FAKE-BETA "Model: fakeboard-beta" pretend_right-fake_beta__zmk-zmk
 sleep 2
 shot 6-finished
 kill -0 $run || { echo "FAILED: the app is no longer running" >&2; exit 1; }
