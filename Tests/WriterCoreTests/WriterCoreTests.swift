@@ -409,6 +409,72 @@ final class WriterCoreTests: XCTestCase {
         XCTAssertFalse(try compared("diverged"))
     }
 
+    func testBuildsFromTheReleasesFeed() throws {
+        let feed = #"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+              <id>tag:github.com,2008:https://github.com/o/r/releases</id>
+              <link type="text/html" rel="alternate" href="https://github.com/o/r/releases"/>
+              <link type="application/atom+xml" rel="self" href="https://github.com/o/r/releases.atom"/>
+              <title>Release notes from r</title>
+              <updated>2026-11-04T10:00:00Z</updated>
+              <entry>
+                <id>tag:github.com,2008:Repository/1/build-3</id>
+                <updated>2026-11-03T10:00:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/build-3"/>
+                <title>main · Fix &amp; tidy</title>
+                <content type="html">&lt;p&gt;Notes&lt;/p&gt;</content>
+                <author><name>github-actions[bot]</name></author>
+              </entry>
+              <entry>
+                <id>tag:github.com,2008:Repository/1/build-4</id>
+                <updated>2026-11-04T10:00:00+00:00</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/build-4"/>
+                <title>branch · Newest</title>
+              </entry>
+              <entry>
+                <id>tag:github.com,2008:Repository/1/v2</id>
+                <updated>2026-11-01T10:00:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/o/r/releases/tag/v2"/>
+                <title></title>
+              </entry>
+            </feed>
+            """#
+        let builds = try Builds.parseFeed(Data(feed.utf8), repo: "o/r")
+        XCTAssertEqual(builds.map(\.title), ["branch · Newest", "main · Fix & tidy", "v2"])
+        XCTAssertEqual(builds.map(\.number), [4, 3, nil])
+        XCTAssertEqual(builds.map(\.main), [false, true, true])
+        XCTAssertEqual(builds[0].zip.absoluteString, "https://github.com/o/r/releases/download/build-4/firmware.zip")
+        XCTAssertEqual(builds[2].id, Builds.stableID("v2"))
+        XCTAssertNil(builds[0].commit)
+        XCTAssertThrowsError(try Builds.parseFeed(Data("<feed><entry>".utf8), repo: "o/r"))
+
+        // What the last full list knew of a build wins over the feed's guesses.
+        let kept = Build(id: 99, title: "main · Fix & tidy", number: 3, date: builds[1].date, main: true,
+                         zip: URL(string: "https://github.com/o/r/releases/download/build-3/other.zip")!,
+                         commit: String(repeating: "3", count: 40))
+        let merged = Builds.merge(feed: builds, kept: [kept])
+        XCTAssertEqual(merged.map(\.id), [4, 99, Builds.stableID("v2")])
+        XCTAssertEqual(merged[1].commit, kept.commit)
+    }
+
+    func testRateLimitIsRecognised() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func reset(_ status: Int, _ headers: [String: String]) -> Date? {
+            Builds.limitReset(status: status, header: { headers[$0] }, now: now)
+        }
+        XCTAssertEqual(reset(403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1003600"]),
+                       Date(timeIntervalSince1970: 1_003_600))
+        XCTAssertEqual(reset(429, ["Retry-After": "30"]), now.addingTimeInterval(30))
+        XCTAssertEqual(reset(403, ["Retry-After": "90"]), now.addingTimeInterval(90))
+        XCTAssertEqual(reset(429, [:]), now.addingTimeInterval(15 * 60))
+        // A reset time already past (a slow clock) still waits a minute.
+        XCTAssertEqual(reset(403, ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "999000"]), now.addingTimeInterval(60))
+        XCTAssertNil(reset(403, ["X-RateLimit-Remaining": "12"]))
+        XCTAssertNil(reset(404, [:]))
+        XCTAssertNil(reset(200, ["X-RateLimit-Remaining": "0"]))
+    }
+
     func testDownloadedBuildIsKept() async throws {
         let build = Build(id: 7, title: "main · Here already", date: Date(), main: true,
                           zip: URL(string: "https://example.invalid/firmware.zip")!)

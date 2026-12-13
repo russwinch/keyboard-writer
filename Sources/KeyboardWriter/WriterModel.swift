@@ -36,10 +36,16 @@ final class WriterModel: ObservableObject {
     /// The reset tags the chosen build contains that a selected device hasn't had.
     @Published private(set) var resetsDue: [ResetTag] = []
     private var resetTags: [ResetTag] = []
-    private var contained: [String: Bool] = [:]
+    /// Whether a build contains a reset tag's commit ("<tag>...<build>"), as
+    /// GitHub answered; that never changes, so it is remembered between launches.
+    private var contained = UserDefaults.standard.dictionary(forKey: "contained") as? [String: Bool] ?? [:] {
+        didSet { UserDefaults.standard.set(contained, forKey: "contained") }
+    }
     private var resetCheck: Task<Void, Never>?
     /// The config repo's builds, newest first (empty until they have loaded).
     @Published private(set) var builds: [Build] = []
+    /// Why the list may be missing newer builds (from GitHub's releases page,
+    /// or the last list that loaded), or why there is no list.
     @Published private(set) var buildsProblem: String?
     @Published private(set) var loadingBuilds = false
     /// Whether the list offers branches' builds as well as main's. Remembered
@@ -163,8 +169,9 @@ final class WriterModel: ObservableObject {
         Task {
             defer { loadingBuilds = false }
             do {
-                builds = try await Builds.list(repo: repo)
-                buildsProblem = nil
+                let list = try await Builds.list(repo: repo)
+                builds = list.builds
+                buildsProblem = list.note
                 // Without them nothing is due, as before there were any.
                 if let tags = try? await Builds.resetTags(repo: repo) { resetTags = tags }
                 checkResets()
@@ -188,10 +195,11 @@ final class WriterModel: ObservableObject {
     }
 
     /// Switching back to the app looks for new builds too, but leaves a chosen
-    /// one chosen. Not more than every two minutes: GitHub allows 60 requests
-    /// an hour without a login, and the list takes two.
+    /// one chosen. Not more than every ten minutes: GitHub allows 60 requests
+    /// an hour without a login, shared by everything on the network, and the
+    /// list takes two or more.
     func becameActive() {
-        guard phase == .setup, !pretendDrives, Date().timeIntervalSince(buildsAsked) > 120 else { return }
+        guard phase == .setup, !pretendDrives, Date().timeIntervalSince(buildsAsked) > 600 else { return }
         loadBuilds()
     }
 

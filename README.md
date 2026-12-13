@@ -67,6 +67,12 @@ release is one build: its name is what the list shows, its attached
 `firmware.zip` holds the `.uf2` files, and builds of branches other than `main` are marked
 as prereleases.
 
+GitHub allows 60 requests an hour without a login, shared by everything on
+your network. When that runs out, or GitHub can't be reached, the list comes
+from the repo's releases page instead (its newest few builds), or failing
+that is the last list that loaded; the menu says which. A build already
+downloaded can be flashed again offline.
+
 To say a change needs a settings reset, tag its commit in the config repo
 with a plain (not annotated) tag named `settings-reset/<why>`:
 

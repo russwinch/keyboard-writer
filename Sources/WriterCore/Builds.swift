@@ -3,6 +3,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 /// One CI build of the config repo, published there as a GitHub release
 /// with the firmware .zip attached (see the README for the workflow job).
@@ -57,6 +60,30 @@ public struct ResetTag: Hashable, Sendable {
         String(name.dropFirst(Builds.resetTagPrefix.count))
             .replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: "_", with: " ")
+    }
+}
+
+/// The builds on offer, and why the list may be missing the newest of them.
+public struct BuildList: Sendable {
+    public let builds: [Build]
+    /// Nil when the list came from GitHub's API just now; otherwise what went
+    /// wrong and where the list came from instead.
+    public let note: String?
+
+    public init(builds: [Build], note: String? = nil) {
+        self.builds = builds
+        self.note = note
+    }
+}
+
+/// GitHub's allowance of API requests is used up (60 an hour without a
+/// login, shared by everything on the network) until `until`.
+public struct RateLimited: LocalizedError, Sendable {
+    public let until: Date
+
+    public var errorDescription: String? {
+        let time = DateFormatter.localizedString(from: until, dateStyle: .none, timeStyle: .short)
+        return "GitHub's limit on requests from this network is used up until \(time)."
     }
 }
 
@@ -146,9 +173,19 @@ public enum Builds {
         }
     }
 
-    public static func resetTags(repo: String) async throws -> [ResetTag] {
+    /// The repo's reset tags, or the last ones read when GitHub can't be asked.
+    public static func resetTags(repo: String, cache: URL? = nil) async throws -> [ResetTag] {
         let url = URL(string: "https://api.github.com/repos/\(repo)/git/matching-refs/tags/\(resetTagPrefix)")!
-        return try parseResetTags(try await fetch(request(url)))
+        let kept = try? (cache ?? cacheFolder()).appendingPathComponent(cacheName(repo, "reset-tags"))
+        do {
+            let data = try await fetch(request(url))
+            let tags = try parseResetTags(data)
+            if let kept { try? data.write(to: kept, options: .atomic) }
+            return tags
+        } catch {
+            guard let kept, let tags = try? parseResetTags(Data(contentsOf: kept)) else { throw error }
+            return tags
+        }
     }
 
     /// From GitHub's "compare two commits" answer for base...head: is base
@@ -165,12 +202,126 @@ public enum Builds {
         return try isAncestor(compared: try await fetch(request(url)))
     }
 
-    public static func list(repo: String) async throws -> [Build] {
+    /// The builds, from GitHub's API. When that fails (its hourly limit, say)
+    /// they come from the repo's releases feed instead, which isn't counted
+    /// against the limit, and failing that from the last list that loaded.
+    public static func list(repo: String, cache: URL? = nil) async throws -> BuildList {
+        let kept = try? (cache ?? cacheFolder()).appendingPathComponent(cacheName(repo, "releases"))
+        let problem: Error
         do {
-            return try parse(try await fetch(request(listURL(repo: repo))))
-        } catch is DecodingError {
-            throw FlashError.tool("Couldn't read the list of builds from \(repo).")
+            let data = try await fetch(request(listURL(repo: repo)))
+            let builds: [Build]
+            do { builds = try parse(data) } catch is DecodingError {
+                throw FlashError.tool("Couldn't read the list of builds from \(repo).")
+            }
+            if let kept { try? data.write(to: kept, options: .atomic) }
+            return BuildList(builds: builds)
+        } catch {
+            problem = error
         }
+        let keptBuilds = kept.flatMap { try? parse(Data(contentsOf: $0)) } ?? []
+        var feedRequest = URLRequest(url: feedURL(repo: repo), cachePolicy: .reloadIgnoringLocalCacheData)
+        feedRequest.setValue("application/atom+xml", forHTTPHeaderField: "Accept")
+        if let feed = try? parseFeed(try await fetch(feedRequest), repo: repo), !feed.isEmpty {
+            return BuildList(builds: merge(feed: feed, kept: keptBuilds),
+                             note: "\(problem.localizedDescription) These builds are from the releases page.")
+        }
+        if let kept, !keptBuilds.isEmpty {
+            let modified = (try? FileManager.default.attributesOfItem(atPath: kept.path)[.modificationDate]) as? Date
+            let when = modified.map { " as of " + DateFormatter.localizedString(from: $0, dateStyle: .short, timeStyle: .short) } ?? ""
+            return BuildList(builds: keptBuilds, note: "\(problem.localizedDescription) Showing the builds\(when).")
+        }
+        throw problem
+    }
+
+    // MARK: The releases feed
+
+    public static func feedURL(repo: String) -> URL {
+        URL(string: "https://github.com/\(repo)/releases.atom")!
+    }
+
+    /// The builds in a repo's releases feed (its newest few), newest first.
+    /// The feed doesn't say which file is attached, which commit was built,
+    /// or whether it is a prerelease, so it is taken to be `firmware.zip`,
+    /// the commit is unknown, and the branch is read from the name
+    /// ("<branch> · <subject>").
+    public static func parseFeed(_ data: Data, repo: String) throws -> [Build] {
+        let reader = FeedReader()
+        let parser = XMLParser(data: data)
+        parser.delegate = reader
+        guard parser.parse() else { throw FlashError.tool("Couldn't read the releases feed of \(repo).") }
+        let dates = ISO8601DateFormatter()
+        return reader.entries.compactMap { entry -> Build? in
+            guard let range = entry.link.range(of: "/releases/tag/"),
+                let date = dates.date(from: entry.updated.trimmingCharacters(in: .whitespacesAndNewlines))
+            else { return nil }
+            let encodedTag = String(entry.link[range.upperBound...])
+            let tag = encodedTag.removingPercentEncoding ?? encodedTag
+            guard !tag.isEmpty,
+                let zip = URL(string: "https://github.com/\(repo)/releases/download/\(encodedTag)/firmware.zip")
+            else { return nil }
+            let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let branch = title.range(of: " · ").map { String(title[..<$0.lowerBound]) }
+            let number = number(inTag: tag)
+            return Build(
+                id: number ?? stableID(tag), title: title.isEmpty ? tag : title, number: number,
+                date: date, main: branch == nil || branch == "main", zip: zip)
+        }
+        .sorted { $0.date > $1.date }
+    }
+
+    /// The feed's builds, each replaced by the same build from the last full
+    /// list where there is one (that knows its file, commit and branch).
+    public static func merge(feed: [Build], kept: [Build]) -> [Build] {
+        let known = Dictionary(kept.compactMap { build in build.number.map { ($0, build) } }) { first, _ in first }
+        return feed.map { build in build.number.flatMap { known[$0] } ?? build }
+    }
+
+    /// The same number for the same tag at every launch (unlike `hashValue`).
+    static func stableID(_ text: String) -> Int {
+        Int(text.utf8.reduce(UInt32(5381)) { ($0 &<< 5) &+ $0 &+ UInt32($1) })
+    }
+
+    private final class FeedReader: NSObject, XMLParserDelegate {
+        struct Entry {
+            var title = ""
+            var updated = ""
+            var link = ""
+        }
+        var entries: [Entry] = []
+        private var entry: Entry?
+        private var element = ""
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                    qualifiedName: String?, attributes: [String: String] = [:]) {
+            element = name
+            if name == "entry" {
+                entry = Entry()
+            } else if name == "link", entry != nil, let href = attributes["href"], (attributes["rel"] ?? "alternate") == "alternate" {
+                entry?.link = href
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters text: String) {
+            switch element {
+            case "title": entry?.title += text
+            case "updated": entry?.updated += text
+            default: break
+            }
+        }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            element = ""
+            if name == "entry", let entry {
+                entries.append(entry)
+                self.entry = nil
+            }
+        }
+    }
+
+    /// A file in the cache folder for one repo's answer.
+    static func cacheName(_ repo: String, _ what: String) -> String {
+        "\(what)-\(repo.replacingOccurrences(of: "/", with: "-")).json"
     }
 
     /// The build's .zip on this Mac, downloading it unless it is already here.
@@ -204,17 +355,59 @@ public enum Builds {
         return request
     }
 
+    /// When GitHub's API limit runs out, nothing more is asked of the API
+    /// until it resets: each request refused would only push that further off.
+    public static var limitedUntil: Date? { limit.until }
+    private static let limit = Limit()
+
+    private final class Limit: @unchecked Sendable {
+        private let lock = NSLock()
+        private var date: Date?
+
+        var until: Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let date, date > Date() else { return nil }
+            return date
+        }
+
+        func set(_ until: Date) {
+            lock.lock()
+            date = until
+            lock.unlock()
+        }
+    }
+
+    /// When an answer says GitHub's API limit has run out: until the time it
+    /// gives, or a quarter of an hour when it gives none. Nil for any other answer.
+    public static func limitReset(status: Int, header: (String) -> String?, now: Date = Date()) -> Date? {
+        let retryAfter = header("Retry-After").flatMap(TimeInterval.init)
+        let remaining = header("X-RateLimit-Remaining")
+        guard status == 429 || (status == 403 && (remaining == "0" || retryAfter != nil)) else { return nil }
+        if let retryAfter { return now.addingTimeInterval(retryAfter) }
+        if let reset = header("X-RateLimit-Reset").flatMap(TimeInterval.init) {
+            return max(Date(timeIntervalSince1970: reset), now.addingTimeInterval(60))
+        }
+        return now.addingTimeInterval(15 * 60)
+    }
+
     /// (URLSession's own async calls aren't in every Linux Foundation.)
     static func fetch(_ request: URLRequest) async throws -> Data {
         let host = request.url?.host ?? "the server"
+        let api = host == "api.github.com"
+        if api, let until = limit.until { throw RateLimited(until: until) }
         return try await withCheckedThrowingContinuation { continuation in
             URLSession.shared.dataTask(with: request) { data, response, error in
+                let http = response as? HTTPURLResponse
                 if let error {
                     continuation.resume(throwing: FlashError.tool("Couldn't reach \(host): \(error.localizedDescription)"))
-                } else if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
-                    // 403 and 429 are GitHub's hourly limit for requests without a login.
-                    let why = status == 403 || status == 429 ? "too many requests; try again later" : "error \(status)"
-                    continuation.resume(throwing: FlashError.tool("\(host) said no (\(why))."))
+                } else if let http, http.statusCode != 200 {
+                    if api, let until = limitReset(status: http.statusCode, header: { http.value(forHTTPHeaderField: $0) }) {
+                        limit.set(until)
+                        continuation.resume(throwing: RateLimited(until: until))
+                    } else {
+                        continuation.resume(throwing: FlashError.tool("\(host) said no (error \(http.statusCode))."))
+                    }
                 } else {
                     continuation.resume(returning: data ?? Data())
                 }
