@@ -113,12 +113,12 @@ public enum Firmware {
     }
 
     /// The flashes to do, in order. With `reset`, each device gets
-    /// settings_reset first and then its own firmware.
+    /// settings_reset (or its own reset file) first and then its firmware.
     public static func plan(keyboard: Keyboard, only: Set<String>? = nil, reset: Bool, files: [URL]) throws -> [Step] {
         var steps: [Step] = []
         for device in keyboard.devices where only?.contains(device.name) ?? true {
             if reset {
-                let uf2 = try find(files, firmware: settingsReset, board: device.board)
+                let uf2 = try find(files, firmware: device.resetFirmware, board: device.board)
                 steps.append(Step(id: steps.count, device: device, kind: .settingsReset, uf2: uf2))
             }
             let uf2 = try find(files, firmware: device.firmware, board: device.board)

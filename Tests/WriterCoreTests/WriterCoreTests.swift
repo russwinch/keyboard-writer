@@ -107,10 +107,6 @@ final class WriterCoreTests: XCTestCase {
             "splitkb_aurora_corne_left nice_view_adapter nice_view_gem-nice_nano__zmk-zmk.uf2",
             "splitkb_aurora_corne_left_peripheral_for_dongle.uf2",
             "splitkb_aurora_corne_right nice_view_adapter nice_view_gem-nice_nano__zmk-zmk.uf2",
-            "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
-            "forager_left rgbled_adapter-xiao_ble__zmk-zmk.uf2",
-            "forager_left_peripheral_for_dongle.uf2",
-            "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
             "settings_reset-nice_nano__zmk-zmk.uf2",
             "settings_reset-xiao_ble__zmk-zmk.uf2",
         ])
@@ -124,11 +120,6 @@ final class WriterCoreTests: XCTestCase {
                 "splitkb_aurora_corne_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
                 "splitkb_aurora_corne_left_peripheral_for_dongle.uf2",
                 "splitkb_aurora_corne_right nice_view_adapter nice_view_gem-nice_nano__zmk-zmk.uf2",
-            ],
-            "forager-dongle": [
-                "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
-                "forager_left_peripheral_for_dongle.uf2",
-                "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
             ],
         ]
         for (variantID, files) in expected {
@@ -144,9 +135,47 @@ final class WriterCoreTests: XCTestCase {
             XCTAssertTrue(variant.devices[0].runs(shield: variant.devices[0].firmware), variantID)
         }
 
-        let withReset = try Firmware.plan(keyboard: keyboard("forager-dongle"), reset: true, files: release)
-        XCTAssertEqual(withReset.filter { $0.kind == .settingsReset }.map(\.uf2.lastPathComponent),
-                       Array(repeating: "settings_reset-xiao_ble__zmk-zmk.uf2", count: 3))
+        let withReset = try Firmware.plan(keyboard: keyboard("urchin-dongle"), reset: true, files: release)
+        XCTAssertEqual(withReset.filter { $0.kind == .settingsReset }.map(\.uf2.lastPathComponent), [
+            "settings_reset-xiao_ble__zmk-zmk.uf2",
+            "settings_reset-nice_nano__zmk-zmk.uf2",
+            "settings_reset-nice_nano__zmk-zmk.uf2",
+        ])
+    }
+
+    /// The Forager's left half holds two firmwares behind a boot stub
+    /// (zmk-dual-mode), packed into one file; its reset is its own init file,
+    /// never settings_reset, which would overwrite the stub.
+    func testForagerLeftHalfResetsWithItsInitFile() throws {
+        let release = try firmwareFolder([
+            "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
+            "forager_left_dual.uf2",
+            "forager_left_dual_init.uf2",
+            "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
+            "settings_reset-xiao_ble__zmk-zmk.uf2",
+        ])
+        let forager = keyboard("forager")
+        XCTAssertEqual(forager.devices.map(\.name), ["dongle", "left", "right"])
+        let plan = try Firmware.plan(keyboard: forager, reset: true, files: release)
+        XCTAssertEqual(plan.map(\.kind), [.settingsReset, .firmware, .settingsReset, .firmware, .settingsReset, .firmware])
+        XCTAssertEqual(plan.map(\.uf2.lastPathComponent), [
+            "settings_reset-xiao_ble__zmk-zmk.uf2",
+            "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
+            "forager_left_dual_init.uf2",
+            "forager_left_dual.uf2",
+            "settings_reset-xiao_ble__zmk-zmk.uf2",
+            "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
+        ])
+        let update = try Firmware.plan(keyboard: forager, reset: false, files: release)
+        XCTAssertEqual(update.map(\.uf2.lastPathComponent), [
+            "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
+            "forager_left_dual.uf2",
+            "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
+        ])
+        // the left half says it runs its shield, whichever of its firmwares is on
+        XCTAssertTrue(forager.devices[1].runs(shield: "forager_left"))
+        XCTAssertFalse(forager.devices[1].runs(shield: "forager_right"))
+        XCTAssertEqual(forager.devices[0].resetFirmware, Firmware.settingsReset)
     }
 
     func testPlanForSomeDevices() throws {
