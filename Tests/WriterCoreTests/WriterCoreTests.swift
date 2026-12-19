@@ -143,14 +143,13 @@ final class WriterCoreTests: XCTestCase {
         ])
     }
 
-    /// The Forager's left half holds two firmwares behind a boot stub
-    /// (zmk-dual-mode), packed into one file; its reset is its own init file,
-    /// never settings_reset, which would overwrite the stub.
-    func testForagerLeftHalfResetsWithItsInitFile() throws {
+    /// The Forager's left half holds two firmwares (dongle and Bluetooth),
+    /// packed into one file by the config repo, and resets like any other
+    /// device: settings_reset, then its firmware.
+    func testForagerIsOneKeyboardForBothModes() throws {
         let release = try firmwareFolder([
             "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
             "forager_left_dual.uf2",
-            "forager_left_dual_init.uf2",
             "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
             "settings_reset-xiao_ble__zmk-zmk.uf2",
         ])
@@ -161,7 +160,7 @@ final class WriterCoreTests: XCTestCase {
         XCTAssertEqual(plan.map(\.uf2.lastPathComponent), [
             "settings_reset-xiao_ble__zmk-zmk.uf2",
             "forager_dongle prospector_adapter-xiao_ble__zmk-zmk.uf2",
-            "forager_left_dual_init.uf2",
+            "settings_reset-xiao_ble__zmk-zmk.uf2",
             "forager_left_dual.uf2",
             "settings_reset-xiao_ble__zmk-zmk.uf2",
             "forager_right rgbled_adapter-xiao_ble__zmk-zmk.uf2",
@@ -175,7 +174,6 @@ final class WriterCoreTests: XCTestCase {
         // the left half says it runs its shield, whichever of its firmwares is on
         XCTAssertTrue(forager.devices[1].runs(shield: "forager_left"))
         XCTAssertFalse(forager.devices[1].runs(shield: "forager_right"))
-        XCTAssertEqual(forager.devices[0].resetFirmware, Firmware.settingsReset)
     }
 
     func testPlanForSomeDevices() throws {

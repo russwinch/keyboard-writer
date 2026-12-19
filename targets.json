@@ -64,7 +64,7 @@
       "reset_note": "Unplug the dongle once it is flashed, until the halves have paired with each other and the computer; then plug it in and press the switch (Config layer, top left) to pair them with it.",
       "devices": [
         {"name": "dongle", "what": "Prospector dongle", "firmware": "forager_dongle", "board": "xiao_ble"},
-        {"name": "left", "what": "Forager LEFT half", "firmware": "forager_left_dual", "board": "xiao_ble", "reset": "forager_left_dual_init"},
+        {"name": "left", "what": "Forager LEFT half", "firmware": "forager_left_dual", "board": "xiao_ble"},
         {"name": "right", "what": "Forager RIGHT half", "firmware": "forager_right", "board": "xiao_ble"}
       ]
     }

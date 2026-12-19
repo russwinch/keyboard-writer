@@ -6,15 +6,8 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
     public let what: String  // shown to the person
     public let firmware: String  // first shield in build.yaml, or the entry's artifact-name
     public let board: String  // key into Targets.boards
-    /// Flashed in place of settings_reset when resetting, for a device whose
-    /// firmware settings_reset would break: the Forager's left half, whose
-    /// two firmwares sit behind a boot stub that settings_reset overwrites.
-    public var reset: String? = nil
 
     public var id: String { name }
-
-    /// The file a settings reset puts on this device.
-    public var resetFirmware: String { reset ?? Firmware.settingsReset }
 
     /// Whether a plugged-in device that says it was built for `shield` is
     /// this one. Firmware names are the shield, sometimes with more after it

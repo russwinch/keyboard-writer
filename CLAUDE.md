@@ -35,11 +35,12 @@
 - The ZMK module (`firmware/`, `zephyr/module.yml`) is pulled into the config
   repo by `config/west.yml` there; a module change only reaches a keyboard
   once that repo builds with it.
-- The Forager's left half holds two firmwares behind a boot stub
-  (zmk-dual-mode in the config repo), so a device can name its own reset
-  file (`reset` in `targets.json`, `forager_left_dual_init`): never
-  `settings_reset` on it, which overwrites the stub. Not yet tried on the
-  real keyboard: only CI has built and packed it.
+- The Forager's left half holds two firmwares (dongle and Bluetooth) behind
+  a boot stub, packed by the config repo into `forager_left_dual.uf2`, so
+  `forager` is one keyboard for both modes. It resets like every device
+  (`settings_reset`, then its firmware): the config repo's zmk-dual-mode
+  fork wipes both modes' settings when it finds `settings_reset`'s leftovers.
+  Not yet tried on the real keyboard: only CI has built and packed it.
 - The request for the list of builds carries `GITHUB_TOKEN` when that is set.
   A public repo doesn't need it, but CI's shared machines run out of GitHub's
   allowance for requests without a login, so the App workflow sets it.
